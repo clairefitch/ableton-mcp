@@ -5,19 +5,25 @@ An [MCP (Model Context Protocol)](https://modelcontextprotocol.io) server for **
 ## How It Works
 
 ```
-┌─────────────┐     stdio      ┌─────────────┐   WebSocket   ┌─────────────────────────┐
-│  MCP Client  │ ◄────────────► │  MCP Server  │ ◄───────────► │  Max for Live Bridge    │
-│  (Claude)    │                │  (Node.js)   │   port 9100   │  (inside Ableton Live)  │
-└─────────────┘                └─────────────┘               └─────────────────────────┘
-                                                                       │
-                                                                       ▼
-                                                              Live Object Model (LOM)
+                                                              ┌─────────────────────────┐
+                                                         ┌──► │  Max for Live Bridge    │
+┌─────────────┐     stdio      ┌─────────────┐  WS 9100 │    │  (tracks, MIDI, routing)│
+│  MCP Client  │ ◄────────────► │  MCP Server  │ ◄────────┤    └─────────────────────────┘
+│  (Claude)    │                │  (Node.js)   │          │    ┌─────────────────────────┐
+└─────────────┘                └─────────────┘  TCP 9878 │    │  Python Remote Script   │
+                                                         └──► │  (device loading/browser)│
+                                                              └─────────────────────────┘
+                                                                         │
+                                                                         ▼
+                                                               Live Object Model (LOM)
+                                                               + Browser API
 ```
 
-The system has two parts:
+The system has three parts:
 
-1. **Max for Live device** — a WebSocket server that runs inside Ableton Live and has full access to the Live Object Model (LOM)
-2. **MCP server** — a Node.js process that exposes Ableton operations as MCP tools over stdio
+1. **Max for Live device** — a WebSocket server inside Ableton with full LOM access for tracks, MIDI, routing, transport and device parameters
+2. **Python Remote Script** — a TCP server inside Ableton's Python environment with full Browser API access for loading devices (instruments and effects)
+3. **MCP server** — a Node.js process that exposes Ableton operations as MCP tools over stdio, routing commands to the appropriate bridge
 
 ## Features
 
@@ -81,7 +87,18 @@ npm run build
 
 Alternatively, a pre-built `.amxd` device will be provided in releases.
 
-### 3. Configure your MCP client
+### 3. Install the Python Remote Script (for device loading)
+
+This component gives Claude access to Ableton's Browser API for loading instruments and effects onto tracks.
+
+1. Copy the `remote-script/AbletonMCPBridge/` folder to your Ableton MIDI Remote Scripts directory:
+   - **Windows**: `C:\ProgramData\Ableton\Live 12\Resources\MIDI Remote Scripts\AbletonMCPBridge\`
+   - **macOS**: `/Applications/Ableton Live 12.app/Contents/App-Resources/MIDI Remote Scripts/AbletonMCPBridge/`
+2. Open Ableton Live → Preferences → Link, Tempo & MIDI
+3. Under **Control Surface**, select **AbletonMCPBridge** from the dropdown
+4. The TCP server starts automatically on port 9878
+
+### 4. Configure your MCP client
 
 #### Claude Desktop / claude.ai
 
@@ -98,14 +115,18 @@ Add to your Claude MCP settings:
 }
 ```
 
-#### With a remote machine (e.g. Ableton on a different computer)
+#### With a remote machine (e.g. MCP server on a Raspberry Pi, Ableton on a Windows PC)
 
 ```json
 {
   "mcpServers": {
     "ableton": {
       "command": "npx",
-      "args": ["ableton-mcp", "--host", "192.168.1.50", "--port", "9100"]
+      "args": [
+        "ableton-mcp",
+        "--host", "192.168.1.50", "--port", "9100",
+        "--rs-host", "192.168.1.50", "--rs-port", "9878"
+      ]
     }
   }
 }
@@ -113,34 +134,55 @@ Add to your Claude MCP settings:
 
 ## Usage Examples
 
-Once connected, you can ask Claude things like:
+Once connected, you can ask Claude to build sessions, load devices, write MIDI, and mix — all from natural language.
 
-- *"Create an orchestral template with strings, brass, winds and percussion groups, each with parallel compression return tracks"*
+### Session building
+- *"Create 8 audio tracks for drum stems with a Compressor and EQ Eight on each"*
+- *"Set up a mixing template with 4 return tracks: reverb, delay, parallel compression, and saturation"*
+- *"Build a sound design session with 3 Wavetable synths and 2 Operator basses, colour-coded by type"*
+
+### Device loading and control
+- *"Load Wavetable on track 1 and set up a low-pass filter with resonance at 60%"*
+- *"Add a Glue Compressor to the master bus with 4:1 ratio, slow attack, and auto release"*
+- *"Search the browser for reverb and show me what's available"*
+- *"Put an Auto Filter on track 3 and set the cutoff to 2kHz"*
+
+### MIDI composition
 - *"Write a 4-bar MIDI pattern for a C minor chord progression: Cm - Ab - Eb - Bb"*
-- *"Load Wavetable on track 1 and set up a low-pass filter sweep"*
-- *"Set the tempo to 120 BPM and create 8 scenes"*
-- *"Show me what's in the current session"*
-- *"Add a Compressor and EQ Eight to the drum bus, set the compressor ratio to 4:1 with a slow attack"*
+- *"Create a 16-step hi-hat pattern with velocity accents on every 4th note"*
+- *"Add a bass line in E minor, eighth notes, following the root of each chord"*
+
+### Transport and session
+- *"Set the tempo to 140 BPM in 3/4 time"*
+- *"Create 8 scenes and name them Intro, Verse 1, Chorus 1, Bridge, Verse 2, Chorus 2, Outro, End"*
+- *"Show me everything in the current session — tracks, devices, and routing"*
+
+### Mixing and routing
+- *"Route tracks 1-4 to return track A with send levels at -6dB"*
+- *"Set up parallel compression: create a return track with Glue Compressor at 10:1, blend at -12dB from the drum tracks"*
+- *"Solo track 3 and mute tracks 7 and 8"*
 
 ## Known Limitations
 
-- **Track grouping** via LOM is limited — you may need to group tracks manually in Ableton
+- **Track grouping** — the LOM can't create or assign group tracks, so you'll need to group manually in Ableton (select tracks → Ctrl/Cmd+G)
 - **Pre/post send toggle** has limited LOM support in some Live versions
-- **Third-party plugins** can't be loaded by name via LOM — stock Ableton devices only for now
+- **Third-party plugins** (VST/AU) — loading via the browser is experimental; stock Ableton devices are fully supported
 - **Arrangement view** operations (clip placement on the timeline) are not yet implemented
 - **Audio clip** operations (warping, transposing) are not yet implemented
-- **Browser search** for presets is experimental
 
 ## Architecture
 
-The LOM bridge (`ableton-mcp-bridge.js`) handles all Ableton communication. It's a standard Max for Live JavaScript file with full access to the `LiveAPI` object. The WebSocket layer (`websocket-server.js`) runs via Node for Max and handles the network transport.
+Two bridges run inside Ableton:
 
-The MCP server is organised into tool modules:
-- `tools/tracks.ts` — track CRUD and properties
-- `tools/routing.ts` — sends and routing
-- `tools/devices.ts` — load devices, get/set parameters
-- `tools/midi.ts` — clip and note operations
-- `tools/transport.ts` — tempo, transport, scenes, session state
+- **M4L WebSocket bridge** (`max-for-live/`) — handles tracks, MIDI, routing, transport and device parameter control via the LiveAPI. Uses Node for Max for the WebSocket layer.
+- **Python Remote Script** (`remote-script/AbletonMCPBridge/`) — handles device loading and browser search via the full Browser API, which is only accessible from Python. Runs a TCP socket server on port 9878.
+
+The MCP server routes commands to the appropriate bridge:
+- `tools/tracks.ts` — track CRUD and properties → M4L
+- `tools/routing.ts` — sends and routing → M4L
+- `tools/devices.ts` — load devices (→ Remote Script), get/set parameters (→ M4L)
+- `tools/midi.ts` — clip and note operations → M4L
+- `tools/transport.ts` — tempo, transport, scenes, session state → M4L
 
 ## Contributing
 
@@ -149,12 +191,12 @@ Contributions welcome! Areas that need work:
 - [ ] Pre-built `.amxd` device for easy installation
 - [ ] Arrangement view clip operations
 - [ ] Audio clip warping and transposition
-- [ ] Browser preset loading
-- [ ] Track grouping improvements
+- [ ] Track grouping (LOM limitation — may need workarounds)
 - [ ] Automation lane access
 - [ ] Max for Live device parameter mapping
-- [ ] Third-party plugin loading via browse-and-load
+- [ ] Third-party VST/AU plugin loading improvements
 - [ ] Undo/redo support
+- [ ] Clip launch and scene follow actions
 
 ## License
 
