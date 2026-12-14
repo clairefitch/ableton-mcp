@@ -4,9 +4,8 @@
 
 import { z } from "zod";
 import { AbletonClient } from "../bridge/ableton-client.js";
-import { RemoteScriptClient } from "../bridge/remote-script-client.js";
 
-export function registerDeviceTools(server: any, client: AbletonClient, rsClient?: RemoteScriptClient) {
+export function registerDeviceTools(server: any, client: AbletonClient) {
 
   server.tool(
     "get_available_devices",
@@ -22,54 +21,16 @@ export function registerDeviceTools(server: any, client: AbletonClient, rsClient
 
   server.tool(
     "load_device",
-    "Load an Ableton stock device (effect or instrument) onto a track. Uses the Python Remote Script for browser access.",
+    "Load an Ableton stock device (effect or instrument) onto a track",
     {
       trackIndex: z.number().describe("Track index"),
-      deviceName: z.string().describe("Device name (e.g. 'Compressor', 'EQ Eight', 'Glue Compressor', 'Wavetable', 'Sampler')"),
-      deviceUri: z.string().optional().describe("Optional browser URI for exact device match"),
+      deviceName: z.string().describe("Device name (e.g. 'Compressor', 'EQ Eight', 'Wavetable', 'Utility')"),
       isReturn: z.boolean().optional().describe("True if this is a return track"),
     },
-    async ({ trackIndex, deviceName, deviceUri, isReturn }: {
-      trackIndex: number; deviceName: string; deviceUri?: string; isReturn?: boolean;
-    }) => {
-      if (!rsClient) {
-        throw new Error(
-          "Remote Script client not configured. Device loading requires the AbletonMCPBridge Remote Script. " +
-          "Install it in Ableton's MIDI Remote Scripts folder and restart Live."
-        );
-      }
-      const result = await rsClient.send("load_device", {
-        trackIndex,
-        deviceName,
-        deviceUri,
-        isReturn: isReturn || false,
-      });
-      const info = result.newDeviceCount !== undefined
-        ? ` (${result.newDeviceCount} device(s) added)`
-        : "";
+    async ({ trackIndex, deviceName, isReturn }: { trackIndex: number; deviceName: string; isReturn?: boolean }) => {
+      await client.send("load_device", { trackIndex, deviceName, isReturn });
       return {
-        content: [{
-          type: "text" as const,
-          text: `Loaded ${result.deviceName || deviceName} on ${result.trackName || `track ${trackIndex}`}${info}`,
-        }],
-      };
-    }
-  );
-
-  server.tool(
-    "search_browser",
-    "Search Ableton's browser for devices, instruments, effects, and presets",
-    {
-      query: z.string().describe("Search query (e.g. 'compressor', 'reverb', 'sampler')"),
-      maxResults: z.number().optional().describe("Maximum results to return (default 20)"),
-    },
-    async ({ query, maxResults }: { query: string; maxResults?: number }) => {
-      if (!rsClient) {
-        throw new Error("Remote Script client not configured. Browser search requires the AbletonMCPBridge Remote Script.");
-      }
-      const result = await rsClient.send("search_browser", { query, maxResults });
-      return {
-        content: [{ type: "text" as const, text: JSON.stringify(result.results, null, 2) }],
+        content: [{ type: "text" as const, text: `Loaded ${deviceName} on track ${trackIndex}` }],
       };
     }
   );
