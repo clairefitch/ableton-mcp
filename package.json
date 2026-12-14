@@ -1,0 +1,38 @@
+{
+  "name": "ableton-mcp",
+  "version": "0.1.0",
+  "description": "MCP server for Ableton Live — control tracks, devices, instruments, MIDI and routing via Claude or any MCP client",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "ableton-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "ts-node src/index.ts",
+    "start": "node dist/index.js",
+    "prepare": "npm run build"
+  },
+  "keywords": [
+    "ableton",
+    "mcp",
+    "model-context-protocol",
+    "live",
+    "daw",
+    "midi",
+    "music-production",
+    "claude"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "ws": "^8.16.0",
+    "zod": "^3.22.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/ws": "^8.5.0",
+    "typescript": "^5.3.0",
+    "ts-node": "^10.9.0"
+  }
+}
